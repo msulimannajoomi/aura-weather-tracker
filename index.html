@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aura Weather | Global Forecast</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- FontAwesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    
+    <style>
+        :root {
+            --glass: rgba(255, 255, 255, 0.75);
+            --accent: #0ea5e9;
+            --accent-glow: rgba(14, 165, 233, 0.4);
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --radius-lg: 24px;
+            --radius-md: 16px;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        body, html { 
+            margin: 0; padding: 0; 
+            height: 100vh; width: 100vw; 
+            overflow: hidden;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background: #0f172a;
+        }
+
+        .app-container {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            position: relative;
+        }
+
+        /* Immersive Map Background */
+        .map-wrapper {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            z-index: 1;
+        }
+        #map { height: 100%; width: 100%; filter: grayscale(20%) contrast(110%); }
+
+        /* Floating Navigation/Search */
+        .top-nav {
+            position: absolute;
+            top: 30px; left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            width: 90%;
+            max-width: 600px;
+            display: flex;
+            gap: 12px;
+        }
+
+        .search-glass {
+            flex: 1;
+            background: var(--glass);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: var(--radius-lg);
+            padding: 12px 24px;
+            display: flex;
+            align-items: center;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .search-glass:focus-within {
+            box-shadow: 0 0 0 4px var(--accent-glow);
+            background: rgba(255, 255, 255, 0.9);
+        }
+
+        #search-input {
+            border: none; background: transparent;
+            width: 100%; margin-left: 12px;
+            font-size: 16px; font-weight: 500;
+            color: var(--text-main); outline: none;
+        }
+
+        #search-results {
+            position: absolute; top: 70px; left: 0; right: 0;
+            background: var(--glass); backdrop-filter: blur(16px);
+            border-radius: var(--radius-md);
+            overflow: hidden; display: none;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        .result-item {
+            padding: 14px 24px; cursor: pointer;
+            border-bottom: 1px solid rgba(0,0,0,0.05);
+            font-size: 14px; font-weight: 500;
+            transition: background 0.2s;
+        }
+        .result-item:hover { background: rgba(14, 165, 233, 0.1); }
+
+        /* Main Dashboard (Bottom Panel) */
+        .dashboard-panel {
+            position: absolute;
+            bottom: 30px; left: 50%;
+            transform: translateX(-50%);
+            z-index: 1000;
+            width: 95%;
+            max-width: 1200px;
+            background: var(--glass);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            border-radius: 32px;
+            padding: 30px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+        }
+
+        .dashboard-header {
+            display: flex; justify-content: space-between; align-items: flex-start;
+            margin-bottom: 24px;
+        }
+
+        .loc-title h1 { 
+            margin: 0; font-size: 28px; font-weight: 800; color: var(--text-main); 
+            letter-spacing: -0.5px;
+        }
+        .loc-title p { margin: 4px 0 0 0; color: var(--accent); font-weight: 700; text-transform: uppercase; font-size: 12px; letter-spacing: 1px; }
+
+        .time-controls { display: flex; gap: 16px; align-items: center; }
+
+        .glass-btn {
+            background: rgba(255, 255, 255, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            border-radius: 12px; padding: 10px 18px;
+            display: flex; align-items: center; gap: 8px;
+            font-weight: 600; font-size: 14px;
+            position: relative;
+            cursor: pointer;
+        }
+        
+        /* Hidden Date Input overlay */
+        input[type="date"] { 
+            position: absolute; opacity: 0; width: 100%; height: 100%; top:0; left:0; cursor: pointer;
+        }
+
+        /* Day Navigator Strip */
+        .day-navigator {
+            display: flex; gap: 8px;
+            background: rgba(255, 255, 255, 0.3);
+            padding: 6px; border-radius: 16px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+
+        .day-pill {
+            padding: 8px 16px;
+            border-radius: 12px;
+            font-size: 13px; font-weight: 700;
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: center;
+            min-width: 60px;
+        }
+
+        .day-pill:hover { background: rgba(255,255,255,0.5); }
+        
+        .day-pill.active {
+            background: var(--accent);
+            color: white;
+            box-shadow: 0 4px 12px var(--accent-glow);
+        }
+
+        .day-pill span { display: block; font-size: 10px; font-weight: 600; opacity: 0.8; margin-bottom: 2px; }
+
+        /* Stats Grid */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 16px; margin-bottom: 24px;
+        }
+
+        .stat-glass {
+            background: rgba(255, 255, 255, 0.4);
+            border-radius: var(--radius-md);
+            padding: 20px 15px; text-align: center;
+            transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .stat-glass:hover { transform: translateY(-5px); background: rgba(255,255,255,0.6); }
+
+        .stat-glass i { font-size: 22px; color: var(--accent); margin-bottom: 12px; }
+        .stat-glass .v { font-size: 20px; font-weight: 800; color: var(--text-main); display: block; }
+        .stat-glass .l { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-top: 4px; }
+
+        /* Hourly Timeline */
+        .timeline-section {
+            border-top: 1px solid rgba(0,0,0,0.05);
+            padding-top: 24px;
+        }
+        .timeline-header { font-size: 12px; font-weight: 800; color: var(--text-muted); text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 16px; }
+
+        .hourly-rail {
+            display: flex; gap: 12px; overflow-x: auto; padding-bottom: 10px;
+            scrollbar-width: none;
+        }
+        .hourly-rail::-webkit-scrollbar { display: none; }
+
+        .hour-pill {
+            min-width: 80px; background: rgba(255, 255, 255, 0.3);
+            border-radius: 20px; padding: 16px 12px;
+            display: flex; flex-direction: column; align-items: center; gap: 8px;
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .hour-pill.active { background: var(--accent); border-color: var(--accent); }
+        .hour-pill.active * { color: white !important; }
+
+        .hour-pill .t { font-size: 12px; font-weight: 700; color: var(--text-muted); }
+        .hour-pill i { font-size: 20px; color: var(--accent); }
+        .hour-pill .temp { font-size: 16px; font-weight: 800; color: var(--text-main); }
+        .hour-pill .p { font-size: 10px; font-weight: 700; color: #38bdf8; }
+
+        /* Smooth UI Animations */
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .dashboard-panel { animation: fadeIn 0.8s cubic-bezier(0.16, 1, 0.3, 1); }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <!-- Background Map -->
+        <div class="map-wrapper">
+            <div id="map"></div>
+        </div>
+
+        <!-- Float Search -->
+        <div class="top-nav">
+            <div class="search-glass">
+                <i class="fa-solid fa-location-dot" style="color: var(--accent);"></i>
+                <input id="search-input" type="text" placeholder="Explore any city or coordinates...">
+                <div id="search-results"></div>
+            </div>
+        </div>
+
+        <!-- Dashboard Panel -->
+        <div class="dashboard-panel">
+            <div class="dashboard-header">
+                <div class="loc-title">
+                    <h1 id="location-name">Connecting...</h1>
+                    <p id="condition-text">Aura Weather Intelligence</p>
+                </div>
+                
+                <div class="time-controls">
+                    <div class="glass-btn">
+                        <i class="fa-solid fa-calendar-day" style="color: var(--accent);"></i>
+                        <input type="date" id="date-picker">
+                    </div>
+                    
+                    <!-- New Day Navigator -->
+                    <div id="day-navigator" class="day-navigator">
+                        <!-- Pills injected via JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Visual Stats -->
+            <div class="stats-grid">
+                <div class="stat-glass">
+                    <i class="fa-solid fa-temperature-high"></i>
+                    <span class="v" id="val-max-temp">--°</span>
+                    <span class="l">Day High</span>
+                </div>
+                <div class="stat-glass">
+                    <i class="fa-solid fa-temperature-low"></i>
+                    <span class="v" id="val-min-temp">--°</span>
+                    <span class="l">Night Low</span>
+                </div>
+                <div class="stat-glass">
+                    <i class="fa-solid fa-cloud-showers-heavy"></i>
+                    <span class="v" id="val-rain-prob">--%</span>
+                    <span class="l">Rain Chance</span>
+                </div>
+                <div class="stat-glass">
+                    <i class="fa-solid fa-droplet"></i>
+                    <span class="v" id="val-rain-sum">-- mm</span>
+                    <span class="l">Precipitation</span>
+                </div>
+                <div class="stat-glass">
+                    <i class="fa-solid fa-wind"></i>
+                    <span class="v" id="val-wind">-- km/h</span>
+                    <span class="l">Wind Speed</span>
+                </div>
+                <div class="stat-glass">
+                    <i id="summary-icon" class="fa-solid fa-circle-nodes"></i>
+                    <span class="v" id="val-status">--</span>
+                    <span class="l">Outlook</span>
+                </div>
+            </div>
+
+            <!-- Hourly Timeline -->
+            <div class="timeline-section">
+                <div class="timeline-header">24-Hour Forecast Timeline</div>
+                <div id="hourly-rail" class="hourly-rail">
+                    <!-- Hourly Pills -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        let map, marker;
+        let selectedLat, selectedLon;
+        let selectedDate = new Date(); // Track global selected date
+        
+        const datePicker = document.getElementById('date-picker');
+        const dayNavigator = document.getElementById('day-navigator');
+        const locationText = document.getElementById('location-name');
+        const conditionText = document.getElementById('condition-text');
+        const searchInput = document.getElementById('search-input');
+        const searchResults = document.getElementById('search-results');
+        const hourlyRail = document.getElementById('hourly-rail');
+
+        // Stats Elements
+        const elMax = document.getElementById('val-max-temp');
+        const elMin = document.getElementById('val-min-temp');
+        const elRainP = document.getElementById('val-rain-prob');
+        const elRainS = document.getElementById('val-rain-sum');
+        const elWind = document.getElementById('val-wind');
+        const elStatus = document.getElementById('val-status');
+        const elSummaryIcon = document.getElementById('summary-icon');
+
+        // Initial Date Setup
+        const todayStr = new Date().toISOString().split('T')[0];
+        datePicker.value = todayStr;
+
+        // Render the Day Navigator (Today + Next 4 Days)
+        function renderDayNavigator() {
+            dayNavigator.innerHTML = '';
+            const baseDate = new Date();
+            const offsets = [-1, 0, 1, 2, 3]; 
+
+            offsets.forEach(offset => {
+                const d = new Date();
+                d.setDate(baseDate.getDate() + offset);
+                const dStr = d.toISOString().split('T')[0];
+                const isSelected = selectedDate.toISOString().split('T')[0] === dStr;
+                
+                let label = d.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
+                let sub = d.getDate();
+
+                if (offset === 0) { label = "TODAY"; }
+                if (offset === 1) { label = "TOMORROW"; }
+                if (offset === -1) { label = "YESTERDAY"; }
+
+                const pill = document.createElement('div');
+                pill.className = `day-pill ${isSelected ? 'active' : ''}`;
+                pill.innerHTML = `<span>${label}</span>${sub}`;
+                
+                pill.onclick = () => {
+                    selectedDate = new Date(d);
+                    datePicker.value = dStr;
+                    renderDayNavigator();
+                    updateWeather();
+                };
+
+                dayNavigator.appendChild(pill);
+            });
+        }
+
+        datePicker.addEventListener('change', () => {
+            selectedDate = new Date(datePicker.value);
+            renderDayNavigator();
+            updateWeather();
+        });
+
+        function getWeatherInfo(code) {
+            const map = {
+                0: { text: "Sunny", icon: "fa-sun" },
+                1: { text: "Clear", icon: "fa-cloud-sun" },
+                2: { text: "Cloudy", icon: "fa-cloud-sun" },
+                3: { text: "Overcast", icon: "fa-cloud" },
+                45: { text: "Fog", icon: "fa-smog" },
+                51: { text: "Drizzle", icon: "fa-cloud-rain" },
+                61: { text: "Rain", icon: "fa-cloud-showers-water" },
+                65: { text: "Heavy Rain", icon: "fa-cloud-showers-heavy" },
+                71: { text: "Snow", icon: "fa-snowflake" },
+                95: { text: "Storm", icon: "fa-bolt-lightning" }
+            };
+            return map[code] || { text: "Cloudy", icon: "fa-cloud" };
+        }
+
+        function initMap() {
+            const defaultPos = [33.6844, 73.0479];
+            map = L.map('map', { zoomControl: false, attributionControl: false }).setView(defaultPos, 11);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+            const auraIcon = L.divIcon({
+                className: 'custom-div-icon',
+                html: "<div style='background-color:var(--accent);width:20px;height:20px;border-radius:50%;border:4px solid white;box-shadow:0 0 15px var(--accent)'></div>",
+                iconSize: [20, 20],
+                iconAnchor: [10, 10]
+            });
+
+            marker = L.marker(defaultPos, { draggable: true, icon: auraIcon }).addTo(map);
+
+            map.on('click', (e) => {
+                marker.setLatLng(e.latlng);
+                updateLocation(e.latlng.lat, e.latlng.lng);
+            });
+
+            marker.on('dragend', () => {
+                const pos = marker.getLatLng();
+                updateLocation(pos.lat, pos.lng);
+            });
+
+            updateLocation(defaultPos[0], defaultPos[1], "Islamabad");
+        }
+
+        async function updateLocation(lat, lon, name) {
+            selectedLat = lat; selectedLon = lon;
+            if (name) {
+                locationText.innerText = name.split(',')[0];
+            } else {
+                try {
+                    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10&accept-language=en`);
+                    const data = await res.json();
+                    locationText.innerText = (data.address.city || data.address.town || data.address.state || "Uncharted");
+                } catch { locationText.innerText = "Target Aquired"; }
+            }
+            updateWeather();
+        }
+
+        let searchTimeout;
+        searchInput.addEventListener('input', () => {
+            clearTimeout(searchTimeout);
+            const query = searchInput.value;
+            if (query.length < 3) { searchResults.style.display = 'none'; return; }
+
+            searchTimeout = setTimeout(async () => {
+                const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${query}&limit=5&accept-language=en`);
+                const data = await res.json();
+                searchResults.innerHTML = '';
+                if (data.length > 0) {
+                    searchResults.style.display = 'block';
+                    data.forEach(item => {
+                        const div = document.createElement('div');
+                        div.className = 'result-item';
+                        div.innerText = item.display_name;
+                        div.onclick = () => {
+                            const lat = parseFloat(item.lat);
+                            const lon = parseFloat(item.lon);
+                            map.setView([lat, lon], 12, { animate: true, duration: 1.5 });
+                            marker.setLatLng([lat, lon]);
+                            updateLocation(lat, lon, item.display_name);
+                            searchResults.style.display = 'none';
+                            searchInput.value = '';
+                        };
+                        searchResults.appendChild(div);
+                    });
+                }
+            }, 400);
+        });
+
+        async function updateWeather() {
+            if (!selectedLat || !selectedLon) return;
+            const targetDateStr = selectedDate.toISOString().split('T')[0];
+            
+            // Direct API call to Open-Meteo
+            const apiUrl = `https://api.open-meteo.com/v1/forecast?latitude=${selectedLat}&longitude=${selectedLon}&daily=temperature_2m_max,temperature_2m_min,weathercode,precipitation_sum,precipitation_probability_max,windspeed_10m_max&hourly=temperature_2m,weathercode,precipitation_probability&start_date=${targetDateStr}&end_date=${targetDateStr}&timezone=auto`;
+            
+            try {
+                const res = await fetch(apiUrl);
+                const data = await res.json();
+
+                const weatherCode = data.daily.weathercode[0];
+                const summary = getWeatherInfo(weatherCode);
+                
+                elMax.innerText = `${Math.round(data.daily.temperature_2m_max[0])}°`;
+                elMin.innerText = `${Math.round(data.daily.temperature_2m_min[0])}°`;
+                elRainP.innerText = `${data.daily.precipitation_probability_max[0]}%`;
+                elRainS.innerText = `${data.daily.precipitation_sum[0]}mm`;
+                elWind.innerText = `${Math.round(data.daily.windspeed_10m_max[0])}km/h`;
+                elStatus.innerText = summary.text;
+                conditionText.innerText = `Global Intel • ${summary.text}`;
+                elSummaryIcon.className = `fa-solid ${summary.icon}`;
+
+                hourlyRail.innerHTML = '';
+                const currentHour = new Date().getHours();
+                const isToday = targetDateStr === new Date().toISOString().split('T')[0];
+
+                for (let i = 0; i < 24; i++) {
+                    const time = data.hourly.time[i].split('T')[1];
+                    const temp = data.hourly.temperature_2m[i];
+                    const code = data.hourly.weathercode[i];
+                    const prob = data.hourly.precipitation_probability[i];
+                    
+                    const hInfo = getWeatherInfo(code);
+                    const pill = document.createElement('div');
+                    const isActive = isToday && i === currentHour;
+                    
+                    pill.className = `hour-pill ${isActive ? 'active' : ''}`;
+                    pill.innerHTML = `
+                        <span class="t">${time}</span>
+                        <i class="fa-solid ${hInfo.icon}"></i>
+                        <span class="temp">${Math.round(temp)}°</span>
+                        <span class="p">${prob}%</span>
+                    `;
+                    hourlyRail.appendChild(pill);
+                    if (isActive) pill.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                }
+            } catch (err) { console.error(err); }
+        }
+
+        renderDayNavigator();
+        initMap();
+    </script>
+</body>
+</html>
